@@ -1,5 +1,7 @@
 package org.example.ui;
 
+import org.example.application.ClientCommand;
+import org.example.application.DeployCommand;
 import org.example.application.MatchSession.Role;
 import org.example.application.ServerEvent;
 import org.example.application.ServerEvent.RejectionReason;
@@ -50,43 +52,46 @@ public final class GamePresenter {
         if (role == null || snapshot == null || snapshot.phase() == Phase.FINISHED) {
             return;
         }
-        String command;
+        Cell cell = new Cell(x, y);
+        int roundId = snapshot.roundId();
         if (role == Role.DEFENDER) {
             if (snapshot.phase() != Phase.SETUP) {
                 showNotice.accept("Расстановка зафиксирована до конца раунда");
                 return;
             }
-            command = snapshot.towers().containsKey(new Cell(x, y)) ? "REMOVE" : "BUILD";
-        } else {
-            if (snapshot.phase() != Phase.BATTLE) {
-                showNotice.accept("Дождись начала боя");
-                return;
-            }
-            command = "DEPLOY";
+            ClientCommand command = snapshot.towers().containsKey(cell)
+                    ? new ClientCommand.Remove(roundId, cell)
+                    : new ClientCommand.Build(roundId, cell);
+            send(command);
+            return;
         }
-        String request = command + " " + snapshot.roundId() + " " + x + " " + y;
-        send(role == Role.DEFENDER ? request : request + " " + groupSize);
+
+        if (snapshot.phase() != Phase.BATTLE) {
+            showNotice.accept("Дождись начала боя");
+            return;
+        }
+        send(new DeployCommand(roundId, cell, groupSize));
     }
 
     public void startBattle() {
         if (canStart()) {
-            send("READY " + snapshot.roundId());
+            send(new ClientCommand.Ready(snapshot.roundId()));
         }
     }
 
     public void endRound() {
         if (canEnd()) {
-            send("END_ROUND " + snapshot.roundId());
+            send(new ClientCommand.EndRound(snapshot.roundId()));
         }
     }
 
     public void newGame() {
         if (canRestart()) {
-            send("NEW_GAME " + snapshot.roundId());
+            send(new ClientCommand.NewGame(snapshot.roundId()));
         }
     }
 
-    private void send(String command) {
+    private void send(ClientCommand command) {
         if (!activeClient.send(command)) {
             showNotice.accept("Очередь команд заполнена");
         }

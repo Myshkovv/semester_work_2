@@ -1,5 +1,6 @@
 package org.example.net;
 
+import org.example.application.ClientCommand;
 import org.example.application.ServerEvent;
 
 import java.io.IOException;
@@ -11,7 +12,7 @@ import java.util.function.Consumer;
 
 public final class GameClient implements AutoCloseable {
     private final Socket socket = new Socket();
-    private final BlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
+    private final BlockingQueue<ClientCommand> outgoing = new ArrayBlockingQueue<>(32);
 
     public void listen(String host, Consumer<ServerEvent> onEvent) throws IOException {
         socket.connect(new InetSocketAddress(host, TcpConnection.PORT), 3000);
@@ -54,14 +55,15 @@ public final class GameClient implements AutoCloseable {
         }
     }
 
-    public boolean send(String message) {
-        return outgoing.offer(message);
+    public boolean send(ClientCommand command) {
+        return outgoing.offer(command);
     }
 
     private void writeMessages(TcpConnection connection) {
         try (socket) {
             while (true) {
-                connection.send(outgoing.take());
+                ClientCommand command = outgoing.take();
+                connection.send(GameProtocol.encodeCommand(command));
             }
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();

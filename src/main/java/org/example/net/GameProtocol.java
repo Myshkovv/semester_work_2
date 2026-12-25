@@ -22,6 +22,22 @@ public final class GameProtocol {
     private GameProtocol() {
     }
 
+    static String encodeCommand(ClientCommand command) {
+        return switch (command) {
+            case ClientCommand.Build build -> encodeCellCommand("BUILD", build.roundId(), build.cell());
+            case ClientCommand.Remove remove -> encodeCellCommand("REMOVE", remove.roundId(), remove.cell());
+            case DeployCommand deploy -> encodeCellCommand("DEPLOY", deploy.roundId(), deploy.cell())
+                    + " " + deploy.count();
+            case ClientCommand.Ready ready -> "READY " + ready.roundId();
+            case ClientCommand.EndRound end -> "END_ROUND " + end.roundId();
+            case ClientCommand.NewGame restart -> "NEW_GAME " + restart.roundId();
+        };
+    }
+
+    private static String encodeCellCommand(String type, int roundId, Cell cell) {
+        return type + " " + roundId + " " + cell.x() + " " + cell.y();
+    }
+
     static ClientCommand decodeCommand(String line) {
         String[] parts = line.split(" ");
         if (parts.length == 0) {
