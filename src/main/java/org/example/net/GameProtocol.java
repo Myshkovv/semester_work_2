@@ -1,5 +1,10 @@
 package org.example.net;
 
+import org.example.application.ClientCommand;
+import org.example.application.DeployCommand;
+import org.example.application.MatchSession.Role;
+import org.example.application.ServerEvent;
+import org.example.application.ServerEvent.RejectionReason;
 import org.example.game.Fighter;
 import org.example.game.GameSnapshot;
 import org.example.game.GameSnapshot.Cell;
@@ -15,6 +20,84 @@ import java.util.StringJoiner;
 
 public final class GameProtocol {
     private GameProtocol() {
+    }
+
+    static ClientCommand decodeCommand(String line) {
+        String[] parts = line.split(" ");
+        if (parts.length == 0) {
+            throw new CommandFormatException("UNKNOWN_COMMAND");
+        }
+
+        try {
+            return switch (parts[0]) {
+                case "BUILD" -> new ClientCommand.Build(decodeRoundId(parts, 4), decodeCell(parts, 2));
+                case "REMOVE" -> new ClientCommand.Remove(decodeRoundId(parts, 4), decodeCell(parts, 2));
+                case "DEPLOY" -> decodeDeploy(parts);
+                case "READY" -> new ClientCommand.Ready(decodeRoundId(parts, 2));
+                case "END_ROUND" -> new ClientCommand.EndRound(decodeRoundId(parts, 2));
+                case "NEW_GAME" -> new ClientCommand.NewGame(decodeRoundId(parts, 2));
+                default -> throw new CommandFormatException("UNKNOWN_COMMAND");
+            };
+        } catch (NumberFormatException exception) {
+            throw new CommandFormatException("BAD_COMMAND");
+        }
+    }
+
+    private static DeployCommand decodeDeploy(String[] parts) {
+        int roundId = decodeRoundId(parts, parts.length == 5 ? 5 : 4);
+        Cell cell = decodeCell(parts, 2);
+        int count = parts.length == 5 ? Integer.parseInt(parts[4]) : 1;
+        return new DeployCommand(roundId, cell, count);
+    }
+
+    private static int decodeRoundId(String[] parts, int expectedLength) {
+        if (parts.length != expectedLength) {
+            throw new CommandFormatException("BAD_COMMAND");
+        }
+        return Integer.parseInt(parts[1]);
+    }
+
+    static final class CommandFormatException extends IllegalArgumentException {
+        CommandFormatException(String code) {
+            super(code);
+        }
+    }
+
+    static ServerEvent decodeServerEvent(String line) {
+        String[] parts = line.split(" ");
+        if (parts.length == 0) {
+            throw new IllegalArgumentException("Пустой ответ сервера");
+        }
+
+        return switch (parts[0]) {
+            case "STATE" -> new ServerEvent.StateUpdated(decodeState(parts));
+            case "ROLE" -> new ServerEvent.RoleAssigned(Role.valueOf(decodeArgument(parts)));
+            case "REJECT" -> new ServerEvent.Rejected(decodeRejectionReason(decodeArgument(parts)));
+            default -> throw new IllegalArgumentException("Неизвестный ответ сервера");
+        };
+    }
+
+    private static String decodeArgument(String[] parts) {
+        if (parts.length != 2 || parts[1].isEmpty()) {
+            throw new IllegalArgumentException("Некорректный ответ сервера");
+        }
+        return parts[1];
+    }
+
+    private static RejectionReason decodeRejectionReason(String code) {
+        try {
+            return RejectionReason.valueOf(code);
+        } catch (IllegalArgumentException exception) {
+            return RejectionReason.UNRECOGNIZED;
+        }
+    }
+
+    static String encodeRole(Role role) {
+        return "ROLE " + role.name();
+    }
+
+    static String encodeRejection(String code) {
+        return "REJECT " + code;
     }
 
     public static String encodeState(GameSnapshot snapshot) {
@@ -41,7 +124,10 @@ public final class GameProtocol {
     }
 
     public static GameSnapshot decodeState(String message) {
-        String[] parts = message.split(" ");
+        return decodeState(message.split(" "));
+    }
+
+    private static GameSnapshot decodeState(String[] parts) {
         if (parts.length < 11 || !parts[0].equals("STATE")) {
             throw new IllegalArgumentException("Некорректный снимок");
         }
@@ -78,7 +164,11 @@ public final class GameProtocol {
     }
 
     private static Cell decodeCell(String[] fields) {
-        return new Cell(Integer.parseInt(fields[0]), Integer.parseInt(fields[1]));
+        return decodeCell(fields, 0);
+    }
+
+    private static Cell decodeCell(String[] fields, int start) {
+        return new Cell(Integer.parseInt(fields[start]), Integer.parseInt(fields[start + 1]));
     }
 
     private static String[] splitPiece(String value) {

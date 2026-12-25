@@ -1,5 +1,7 @@
 package org.example.net;
 
+import org.example.application.ServerEvent;
+
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
@@ -11,31 +13,44 @@ public final class GameClient implements AutoCloseable {
     private final Socket socket = new Socket();
     private final BlockingQueue<String> outgoing = new ArrayBlockingQueue<>(32);
 
-    public void listen(String host, Consumer<String> onMessage) throws IOException {
+    public void listen(String host, Consumer<ServerEvent> onEvent) throws IOException {
         socket.connect(new InetSocketAddress(host, TcpConnection.PORT), 3000);
         socket.setSoTimeout(5000);
 
         TcpConnection connection = new TcpConnection(socket);
         connection.send("HELLO 1");
 
-        String role = connection.read();
-        if ("REJECT ROOM_FULL".equals(role)) {
-            throw new IOException("В матче уже два игрока");
+        String firstLine = connection.read();
+        if (firstLine == null) {
+            throw new IOException("Сервер закрыл соединение при подключении");
         }
-        if (!"ROLE DEFENDER".equals(role) && !"ROLE ATTACKER".equals(role)) {
-            throw new IOException("Сервер не прислал корректную роль");
+        ServerEvent first = decodeEvent(firstLine);
+        if (first instanceof ServerEvent.Rejected) {
+            onEvent.accept(first);
+            return;
+        }
+        if (!(first instanceof ServerEvent.RoleAssigned)) {
+            throw new IOException("Сервер не прислал роль");
         }
 
         socket.setSoTimeout(0);
         Thread writer = Thread.startVirtualThread(() -> writeMessages(connection));
         try {
-            onMessage.accept(role);
+            onEvent.accept(first);
             String message;
             while ((message = connection.read()) != null) {
-                onMessage.accept(message);
+                onEvent.accept(decodeEvent(message));
             }
         } finally {
             writer.interrupt();
+        }
+    }
+
+    private ServerEvent decodeEvent(String line) throws IOException {
+        try {
+            return GameProtocol.decodeServerEvent(line);
+        } catch (IllegalArgumentException exception) {
+            throw new IOException("Сервер прислал некорректный ответ", exception);
         }
     }
 

@@ -1,10 +1,12 @@
 package org.example.ui;
 
+import org.example.application.MatchSession.Role;
+import org.example.application.ServerEvent;
+import org.example.application.ServerEvent.RejectionReason;
 import org.example.game.GameSnapshot;
 import org.example.game.GameSnapshot.Cell;
 import org.example.game.GameSnapshot.Phase;
 import org.example.net.GameClient;
-import org.example.net.GameProtocol;
 
 import javax.swing.SwingUtilities;
 import java.io.IOException;
@@ -22,7 +24,7 @@ public final class GamePresenter {
 
     private GameClient activeClient;
     private GameSnapshot snapshot;
-    private boolean defender;
+    private Role role;
 
     public GamePresenter(Consumer<String> showStatus, Consumer<Boolean> setConnectEnabled,
                          Consumer<String> showNotice, BiConsumer<GameSnapshot, RoundControls> showGame) {
@@ -45,11 +47,11 @@ public final class GamePresenter {
     }
 
     public void onCellClick(int x, int y, int groupSize) {
-        if (snapshot == null || snapshot.phase() == Phase.FINISHED) {
+        if (role == null || snapshot == null || snapshot.phase() == Phase.FINISHED) {
             return;
         }
         String command;
-        if (defender) {
+        if (role == Role.DEFENDER) {
             if (snapshot.phase() != Phase.SETUP) {
                 showNotice.accept("Расстановка зафиксирована до конца раунда");
                 return;
@@ -63,7 +65,7 @@ public final class GamePresenter {
             command = "DEPLOY";
         }
         String request = command + " " + snapshot.roundId() + " " + x + " " + y;
-        send(defender ? request : request + " " + groupSize);
+        send(role == Role.DEFENDER ? request : request + " " + groupSize);
     }
 
     public void startBattle() {
@@ -93,9 +95,9 @@ public final class GamePresenter {
     private void listenInBackground(GameClient client) {
         String endStatus;
         try (client) {
-            client.listen("127.0.0.1", message -> SwingUtilities.invokeLater(() -> {
+            client.listen("127.0.0.1", event -> SwingUtilities.invokeLater(() -> {
                 if (activeClient == client) {
-                    applyMessage(message);
+                    applyEvent(event);
                 }
             }));
             endStatus = "Сервер закрыл соединение";
@@ -106,71 +108,83 @@ public final class GamePresenter {
         String status = endStatus;
         SwingUtilities.invokeLater(() -> {
             if (activeClient == client) {
-                activeClient = null;
-                snapshot = null;
-                defender = false;
-                showStatus.accept(status);
-                setConnectEnabled.accept(true);
-                showGame.accept(null, new RoundControls(false, false, false));
+                clearConnection(status);
             }
         });
     }
 
-    private void applyMessage(String message) {
-        switch (message) {
-            case "ROLE DEFENDER" -> {
-                defender = true;
-                showStatus.accept("Подключено — защитник");
+    private void applyEvent(ServerEvent event) {
+        switch (event) {
+            case ServerEvent.RoleAssigned assigned -> {
+                role = assigned.role();
+                showStatus.accept(role == Role.DEFENDER
+                        ? "Подключено — защитник"
+                        : "Подключено — атакующий");
             }
-            case "ROLE ATTACKER" -> showStatus.accept("Подключено — атакующий");
-            case "REJECT INVALID_CELL" -> showNotice.accept("Эта клетка недоступна для строительства");
-            case "REJECT OCCUPIED" -> showNotice.accept("На этой клетке уже есть башня");
-            case "REJECT BUILD_ONLY_IN_SETUP" -> showNotice.accept("Расстановка зафиксирована до конца раунда");
-            case "REJECT NO_TOWER" -> showNotice.accept("На этой клетке нет башни");
-            case "REJECT TOWER_CONFIRMED" -> showNotice.accept("Подтверждённую башню нельзя вернуть в запас");
-            case "REJECT NO_TOWERS" -> showNotice.accept("Запас башен на эту фазу закончился");
-            case "REJECT PATH_BLOCKED" -> showNotice.accept("Башня перекроет путь к базе");
-            case "REJECT WAITING_FOR_PLAYER" -> showNotice.accept("Дождись второго игрока");
-            case "REJECT BATTLE_NOT_STARTED", "REJECT ROUND_NOT_ACTIVE" ->
-                    showNotice.accept("Дождись начала боя");
-            case "REJECT STALE_ROUND" -> showNotice.accept("Раунд уже сменился");
-            case "REJECT MATCH_NOT_FINISHED" -> showNotice.accept("Новая игра доступна после завершения матча");
-            case "REJECT INVALID_SPAWN" -> showNotice.accept("Выбери голубую точку высадки на краю поля");
-            case "REJECT SPAWN_OCCUPIED" -> showNotice.accept("Точка высадки занята бойцом");
-            case "REJECT NO_FIGHTERS" -> showNotice.accept("В запасе недостаточно бойцов");
-            case "REJECT NOT_ENOUGH_SPAWNS" -> showNotice.accept("Недостаточно свободных точек высадки");
-            case "REJECT INVALID_GROUP_SIZE" -> showNotice.accept("Недопустимый размер группы");
-            default -> {
-                if (message.startsWith("STATE ")) {
-                    updateSnapshot(message);
+            case ServerEvent.StateUpdated updated -> updateSnapshot(updated.snapshot());
+            case ServerEvent.Rejected rejected -> {
+                String description = describeRejection(rejected.reason());
+                if (role == null) {
+                    clearConnection(description);
                 } else {
-                    showNotice.accept(message);
+                    showNotice.accept(description);
                 }
             }
         }
     }
 
-    private void updateSnapshot(String message) {
+    private String describeRejection(RejectionReason reason) {
+        return switch (reason) {
+            case ROOM_FULL -> "В матче уже два игрока";
+            case EXPECTED_HELLO -> "Сервер отклонил подключение";
+            case UNKNOWN_COMMAND, BAD_COMMAND -> "Сервер отклонил формат команды";
+            case WRONG_ROLE -> "Твоей роли недоступно это действие";
+            case INVALID_CELL -> "Эта клетка недоступна для строительства";
+            case OCCUPIED -> "На этой клетке уже есть башня";
+            case BUILD_ONLY_IN_SETUP -> "Расстановка зафиксирована до конца раунда";
+            case NO_TOWER -> "На этой клетке нет башни";
+            case TOWER_CONFIRMED -> "Подтверждённую башню нельзя вернуть в запас";
+            case NO_TOWERS -> "Запас башен на эту фазу закончился";
+            case PATH_BLOCKED -> "Башня перекроет путь к базе";
+            case WAITING_FOR_PLAYER -> "Дождись второго игрока";
+            case BATTLE_NOT_STARTED, ROUND_NOT_ACTIVE -> "Дождись начала боя";
+            case ALREADY_STARTED -> "Бой уже начался";
+            case STALE_ROUND -> "Раунд уже сменился";
+            case MATCH_NOT_FINISHED -> "Новая игра доступна после завершения матча";
+            case INVALID_SPAWN -> "Выбери голубую точку высадки на краю поля";
+            case SPAWN_OCCUPIED -> "Точка высадки занята бойцом";
+            case NO_FIGHTERS -> "В запасе недостаточно бойцов";
+            case NOT_ENOUGH_SPAWNS -> "Недостаточно свободных точек высадки";
+            case INVALID_GROUP_SIZE -> "Недопустимый размер группы";
+            case UNRECOGNIZED -> "Сервер отклонил действие";
+        };
+    }
+
+    private void updateSnapshot(GameSnapshot nextSnapshot) {
         boolean wasFinished = snapshot != null && snapshot.phase() == Phase.FINISHED;
-        try {
-            snapshot = GameProtocol.decodeState(message);
-        } catch (IllegalArgumentException exception) {
-            showNotice.accept("Сервер прислал некорректное состояние");
-            return;
-        }
+        snapshot = nextSnapshot;
         showGame.accept(snapshot, new RoundControls(canStart(), canEnd(), canRestart()));
         if (wasFinished && snapshot.phase() == Phase.SETUP) {
             showNotice.accept("Нажми на клетку");
         }
     }
 
+    private void clearConnection(String status) {
+        activeClient = null;
+        snapshot = null;
+        role = null;
+        showStatus.accept(status);
+        setConnectEnabled.accept(true);
+        showGame.accept(null, new RoundControls(false, false, false));
+    }
+
     private boolean canStart() {
-        return defender && snapshot != null
+        return role == Role.DEFENDER && snapshot != null
                 && snapshot.phase() == Phase.SETUP && snapshot.players() == 2;
     }
 
     private boolean canEnd() {
-        return !defender && snapshot != null && snapshot.phase() == Phase.BATTLE;
+        return role == Role.ATTACKER && snapshot != null && snapshot.phase() == Phase.BATTLE;
     }
 
     private boolean canRestart() {
@@ -181,7 +195,7 @@ public final class GamePresenter {
         GameClient client = activeClient;
         activeClient = null;
         snapshot = null;
-        defender = false;
+        role = null;
         if (client != null) {
             try {
                 client.close();
