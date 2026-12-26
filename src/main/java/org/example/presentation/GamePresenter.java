@@ -1,6 +1,7 @@
-package org.example.ui;
+package org.example.presentation;
 
 import org.example.application.ClientCommand;
+import org.example.application.ConnectionService;
 import org.example.application.DeployCommand;
 import org.example.application.MatchSession.Role;
 import org.example.application.MatchSession.Seat;
@@ -12,73 +13,41 @@ import org.example.game.GameSnapshot.Cell;
 import org.example.game.GameSnapshot.Phase;
 import org.example.game.GameSnapshot.Winner;
 import org.example.game.Tower;
-import org.example.net.GameClient;
-import org.example.net.GameServer;
+import org.example.presentation.GameView.Announcement;
+import org.example.presentation.GameView.AnnouncementStyle;
+import org.example.presentation.GameView.RoundControls;
 
-import javax.swing.SwingUtilities;
 import java.io.IOException;
-import java.util.function.BiConsumer;
-import java.util.function.Consumer;
 
-public final class GamePresenter {
-    public record RoundControls(Role role, boolean canStart, boolean canEnd, boolean canRestart, boolean canSwapRoles) {
-    }
-
-    enum AnnouncementStyle {
-        ROUND, ATTACK, VICTORY, DEFEAT
-    }
-
-    record Announcement(String text, AnnouncementStyle style) {
-    }
-
-    @FunctionalInterface
-    private interface ConnectionTask {
-        void run(GameClient client, Consumer<ServerEvent> onEvent) throws IOException;
-    }
-
-    private final Consumer<String> showStatus;
-    private final Consumer<Boolean> setConnectEnabled;
-    private final Consumer<String> showNotice;
-    private final BiConsumer<GameSnapshot, RoundControls> showGame;
-    private final Consumer<Announcement> showAnnouncement;
-
-    private GameClient activeClient;
+public final class GamePresenter implements ConnectionService.Listener {
+    private final GameView view;
+    private final ConnectionService connections;
     private GameSnapshot snapshot;
     private Role role;
     private Seat seat;
 
-    public GamePresenter(Consumer<String> showStatus, Consumer<Boolean> setConnectEnabled,
-                         Consumer<String> showNotice, BiConsumer<GameSnapshot, RoundControls> showGame,
-                         Consumer<Announcement> showAnnouncement) {
-        this.showStatus = showStatus;
-        this.setConnectEnabled = setConnectEnabled;
-        this.showNotice = showNotice;
-        this.showGame = showGame;
-        this.showAnnouncement = showAnnouncement;
+    public GamePresenter(GameView view, ConnectionService connections) {
+        this.view = view;
+        this.connections = connections;
     }
 
     public void connect(String host, int port) {
-        beginConnection("Подключение…", (client, onEvent) -> client.listen(host, port, onEvent));
+        if (!connections.isActive()) {
+            showConnecting("Подключение…");
+            connections.connect(host, port, this);
+        }
     }
 
     public void host(int port, Role chosenRole) {
-        beginConnection("Запуск сервера…", (client, onEvent) -> {
-            try (GameServer server = GameServer.startHosted(port, chosenRole)) {
-                client.listenAsHost(server, onEvent);
-            }
-        });
+        if (!connections.isActive()) {
+            showConnecting("Запуск сервера…");
+            connections.host(port, chosenRole, this);
+        }
     }
 
-    private void beginConnection(String status, ConnectionTask task) {
-        if (activeClient != null) {
-            return;
-        }
-
-        GameClient client = new GameClient();
-        activeClient = client;
-        showStatus.accept(status);
-        setConnectEnabled.accept(false);
-        Thread.startVirtualThread(() -> listenInBackground(client, task));
+    private void showConnecting(String status) {
+        view.showStatus(status);
+        view.setConnectionEnabled(false);
     }
 
     public void onCellClick(int x, int y, int groupSize, Tower.Type towerType, Fighter.Type fighterType) {
@@ -87,14 +56,15 @@ public final class GamePresenter {
         }
         Cell cell = new Cell(x, y);
         int roundId = snapshot.roundId();
+        SidebarState sidebar = SidebarState.from(snapshot, role);
         if (role == Role.DEFENDER) {
-            if (snapshot.phase() != Phase.SETUP) {
-                showNotice.accept("Расстановка зафиксирована до конца раунда");
+            if (!sidebar.building()) {
+                view.showNotice("Расстановка зафиксирована до конца раунда");
                 return;
             }
             boolean removingTower = snapshot.towers().containsKey(cell);
             if (!removingTower && towerType == null) {
-                showNotice.accept("Выбери башню в меню слева");
+                view.showNotice("Выбери башню в меню слева");
                 return;
             }
             ClientCommand command = removingTower
@@ -104,12 +74,12 @@ public final class GamePresenter {
             return;
         }
 
-        if (snapshot.phase() != Phase.BATTLE) {
-            showNotice.accept("Дождись начала боя");
+        if (!sidebar.deploying()) {
+            view.showNotice("Дождись начала боя");
             return;
         }
         if (fighterType == null) {
-            showNotice.accept("Выбери бойца в меню слева");
+            view.showNotice("Выбери бойца в меню слева");
             return;
         }
         send(new DeployCommand(roundId, cell, groupSize, fighterType));
@@ -140,47 +110,33 @@ public final class GamePresenter {
     }
 
     private void send(ClientCommand command) {
-        if (!activeClient.send(command)) {
-            showNotice.accept("Очередь команд заполнена");
+        if (!connections.send(command)) {
+            view.showNotice("Очередь команд заполнена");
         }
     }
 
-    private void listenInBackground(GameClient client, ConnectionTask task) {
-        String endStatus;
-        try (client) {
-            task.run(client, event -> SwingUtilities.invokeLater(() -> {
-                if (activeClient == client) {
-                    applyEvent(event);
-                }
-            }));
-            endStatus = "Сервер закрыл соединение";
-        } catch (IOException exception) {
-            endStatus = exception.getMessage();
-        }
-
-        String status = endStatus;
-        SwingUtilities.invokeLater(() -> {
-            if (activeClient == client) {
-                clearConnection(status);
-            }
-        });
+    @Override
+    public void onDisconnected(IOException failure) {
+        clearConnection(failure == null ? "Сервер закрыл соединение" : failure.getMessage());
     }
 
-    private void applyEvent(ServerEvent event) {
+    @Override
+    public void onEvent(ServerEvent event) {
         switch (event) {
             case ServerEvent.RoleAssigned assigned -> {
                 role = assigned.role();
                 seat = assigned.seat();
                 String roleName = role == Role.DEFENDER ? "защитник" : "атакующий";
-                showStatus.accept((seat == Seat.HOST ? "Хост — " : "Подключено — ") + roleName);
+                view.showStatus((seat == Seat.HOST ? "Хост — " : "Подключено — ") + roleName);
             }
             case ServerEvent.StateUpdated updated -> updateSnapshot(updated.snapshot());
             case ServerEvent.Rejected rejected -> {
                 String description = describeRejection(rejected.reason());
                 if (role == null) {
+                    connections.close();
                     clearConnection(description);
                 } else {
-                    showNotice.accept(description);
+                    view.showNotice(description);
                 }
             }
         }
@@ -215,16 +171,17 @@ public final class GamePresenter {
     private void updateSnapshot(GameSnapshot nextSnapshot) {
         GameSnapshot previous = snapshot;
         snapshot = nextSnapshot;
-        showGame.accept(snapshot, new RoundControls(role, canStart(), canEnd(), canRestart(), canSwapRoles()));
+        RoundControls controls = new RoundControls(canStart(), canEnd(), canRestart(), canSwapRoles());
+        view.showGame(snapshot, controls, SidebarState.from(snapshot, role));
         announcePhase(previous, nextSnapshot);
         if (previous != null && previous.phase() == Phase.FINISHED && snapshot.phase() == Phase.SETUP) {
-            showNotice.accept(" ");
+            view.showNotice(" ");
         }
     }
 
     private void announcePhase(GameSnapshot previous, GameSnapshot next) {
         if (next.players() < 2) {
-            showAnnouncement.accept(null);
+            view.showAnnouncement(null);
             return;
         }
         if (previous != null && previous.players() == 2 && previous.roundId() == next.roundId()
@@ -238,7 +195,7 @@ public final class GamePresenter {
             case BATTLE -> null;
             case FINISHED -> resultAnnouncement(next.winner());
         };
-        showAnnouncement.accept(announcement);
+        view.showAnnouncement(announcement);
     }
 
     private Announcement resultAnnouncement(Winner winner) {
@@ -254,14 +211,11 @@ public final class GamePresenter {
     }
 
     private void clearConnection(String status) {
-        activeClient = null;
-        snapshot = null;
-        role = null;
-        seat = null;
-        showStatus.accept(status);
-        setConnectEnabled.accept(true);
-        showGame.accept(null, new RoundControls(null, false, false, false, false));
-        showAnnouncement.accept(null);
+        clearState();
+        view.showStatus(status);
+        view.setConnectionEnabled(true);
+        view.showGame(null, new RoundControls(false, false, false, false), SidebarState.EMPTY);
+        view.showAnnouncement(null);
     }
 
     private boolean canStart() {
@@ -282,19 +236,15 @@ public final class GamePresenter {
         return seat == Seat.HOST && canRestart();
     }
 
-    public void close() {
-        showAnnouncement.accept(null);
-        GameClient client = activeClient;
-        activeClient = null;
+    private void clearState() {
         snapshot = null;
         role = null;
         seat = null;
-        if (client != null) {
-            try {
-                client.close();
-            } catch (IOException exception) {
-                System.err.println("Не удалось закрыть соединение: " + exception.getMessage());
-            }
-        }
+    }
+
+    public void close() {
+        view.showAnnouncement(null);
+        clearState();
+        connections.close();
     }
 }

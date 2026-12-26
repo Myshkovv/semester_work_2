@@ -1,7 +1,7 @@
 package org.example.ui;
 
-import org.example.ui.GamePresenter.Announcement;
-import org.example.ui.GamePresenter.AnnouncementStyle;
+import org.example.presentation.GameView.Announcement;
+import org.example.presentation.GameView.AnnouncementStyle;
 
 import javax.swing.JComponent;
 import javax.swing.JLayer;

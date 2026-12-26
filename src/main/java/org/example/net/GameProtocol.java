@@ -44,7 +44,7 @@ public final class GameProtocol {
     static ClientCommand decodeCommand(String line) {
         String[] parts = line.split(" ");
         if (parts.length == 0) {
-            throw new CommandFormatException("UNKNOWN_COMMAND");
+            throw new CommandFormatException(RejectionReason.UNKNOWN_COMMAND);
         }
 
         try {
@@ -55,12 +55,12 @@ public final class GameProtocol {
                 case "READY" -> new ClientCommand.Ready(decodeRoundId(parts, 2));
                 case "END_ROUND" -> new ClientCommand.EndRound(decodeRoundId(parts, 2));
                 case "NEW_GAME" -> decodeNewGame(parts);
-                default -> throw new CommandFormatException("UNKNOWN_COMMAND");
+                default -> throw new CommandFormatException(RejectionReason.UNKNOWN_COMMAND);
             };
         } catch (CommandFormatException exception) {
             throw exception;
         } catch (IllegalArgumentException exception) {
-            throw new CommandFormatException("BAD_COMMAND");
+            throw new CommandFormatException(RejectionReason.BAD_COMMAND);
         }
     }
 
@@ -72,7 +72,7 @@ public final class GameProtocol {
 
     private static DeployCommand decodeDeploy(String[] parts) {
         if (parts.length < 4 || parts.length > 6) {
-            throw new CommandFormatException("BAD_COMMAND");
+            throw new CommandFormatException(RejectionReason.BAD_COMMAND);
         }
         int roundId = Integer.parseInt(parts[1]);
         Cell cell = decodeCell(parts, 2);
@@ -90,14 +90,21 @@ public final class GameProtocol {
 
     private static int decodeRoundId(String[] parts, int expectedLength) {
         if (parts.length != expectedLength) {
-            throw new CommandFormatException("BAD_COMMAND");
+            throw new CommandFormatException(RejectionReason.BAD_COMMAND);
         }
         return Integer.parseInt(parts[1]);
     }
 
     static final class CommandFormatException extends IllegalArgumentException {
-        CommandFormatException(String code) {
-            super(code);
+        private final RejectionReason reason;
+
+        CommandFormatException(RejectionReason reason) {
+            super(reason.name());
+            this.reason = reason;
+        }
+
+        RejectionReason reason() {
+            return reason;
         }
     }
 
@@ -145,8 +152,16 @@ public final class GameProtocol {
         return "ROLE " + role.name() + (seat == Seat.STANDALONE ? "" : " " + seat.name());
     }
 
-    static String encodeRejection(String code) {
-        return "REJECT " + code;
+    static String encodeRejection(RejectionReason reason) {
+        return "REJECT " + reason.name();
+    }
+
+    static String encodeServerEvent(ServerEvent event) {
+        return switch (event) {
+            case ServerEvent.RoleAssigned assigned -> encodeRole(assigned.role(), assigned.seat());
+            case ServerEvent.StateUpdated state -> encodeState(state.snapshot());
+            case ServerEvent.Rejected rejected -> encodeRejection(rejected.reason());
+        };
     }
 
     public static String encodeState(GameSnapshot snapshot) {

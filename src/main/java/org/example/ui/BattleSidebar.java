@@ -2,10 +2,8 @@ package org.example.ui;
 
 import org.example.application.MatchSession.Role;
 import org.example.game.Fighter;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Phase;
-import org.example.game.GameState;
 import org.example.game.Tower;
+import org.example.presentation.SidebarState;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -43,11 +41,10 @@ final class BattleSidebar extends JPanel {
     private final JPanel choices = new JPanel(cards);
     private final Map<Tower.Type, JToggleButton> towerButtons = new EnumMap<>(Tower.Type.class);
     private final Map<Fighter.Type, JToggleButton> fighterButtons = new EnumMap<>(Fighter.Type.class);
-    private final SpinnerNumberModel groupSize = new SpinnerNumberModel(1, 1, GameState.MAX_DEPLOY_GROUP, 1);
+    private final SpinnerNumberModel groupSize = new SpinnerNumberModel(1, 1, 1, 1);
     private final JSpinner groupSpinner = new JSpinner(groupSize);
     private final JPanel deployment = new JPanel(new BorderLayout(0, 6));
-    private GameSnapshot snapshot;
-    private Role role;
+    private SidebarState state = SidebarState.EMPTY;
 
     BattleSidebar() {
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
@@ -96,41 +93,36 @@ final class BattleSidebar extends JPanel {
         add(Box.createVerticalGlue());
     }
 
-    void showState(GameSnapshot next, Role nextRole) {
-        snapshot = next;
-        role = nextRole;
-        if (next != null && nextRole != null) {
-            cards.show(choices, nextRole.name());
-            balance.setText(Integer.toString(nextRole == Role.DEFENDER ? next.defenderCoins() : next.attackerCoins()));
+    void showState(SidebarState state) {
+        this.state = state;
+        if (state.role() != null) {
+            cards.show(choices, state.role().name());
+            balance.setText(Integer.toString(state.coins()));
         } else {
             balance.setText("—");
         }
-        updateControls();
+        towerButtons.forEach((type, button) -> button.setEnabled(state.canBuy(type)));
+        fighterButtons.forEach((type, button) -> button.setEnabled(state.canBuy(type)));
+        deployment.setVisible(state.deploying());
+        updateGroupSpinner();
     }
 
-    private void updateControls() {
-        boolean building = snapshot != null && role == Role.DEFENDER && snapshot.phase() == Phase.SETUP;
-        boolean deploying = snapshot != null && role == Role.ATTACKER && snapshot.phase() == Phase.BATTLE;
-        towerButtons.forEach((type, button) -> button.setEnabled(building && snapshot.defenderCoins() >= type.price()));
-        fighterButtons.forEach((type, button) -> button.setEnabled(deploying && snapshot.attackerCoins() >= type.price()));
-
-        Fighter.Type selected = selectedFighter();
-        int affordable = deploying && selected != null ? snapshot.attackerCoins() / selected.price() : 0;
-        int maximum = Math.clamp(affordable, 1, GameState.MAX_DEPLOY_GROUP);
+    private void updateGroupSpinner() {
+        int limit = state.maxGroupSize(selectedFighter());
+        int maximum = Math.max(1, limit);
         if (groupSize.getNumber().intValue() > maximum) {
             groupSize.setValue(maximum);
         }
         groupSize.setMaximum(maximum);
-        deployment.setVisible(deploying);
-        groupSpinner.setEnabled(affordable > 0);
+        groupSpinner.setEnabled(limit > 0);
     }
 
     Tower.Type selectedTower() {
-        return role == Role.DEFENDER ? selected(towerButtons) : null;
+        return state.role() == Role.DEFENDER ? selected(towerButtons) : null;
     }
 
     Fighter.Type selectedFighter() {
-        return role == Role.ATTACKER ? selected(fighterButtons) : null;
+        return state.role() == Role.ATTACKER ? selected(fighterButtons) : null;
     }
 
     int readGroupSize() throws ParseException {
@@ -163,7 +155,7 @@ final class BattleSidebar extends JPanel {
         group.add(button);
         card.add(button);
         fighterButtons.put(type, button);
-        button.addActionListener(event -> updateControls());
+        button.addActionListener(event -> updateGroupSpinner());
     }
 
     private static JPanel card() {

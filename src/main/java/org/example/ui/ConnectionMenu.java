@@ -1,7 +1,7 @@
 package org.example.ui;
 
 import org.example.application.MatchSession.Role;
-import org.example.net.GameClient;
+import org.example.presentation.GamePresenter;
 
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -32,14 +32,15 @@ final class ConnectionMenu extends JPanel {
     private static final Color TEXT = new Color(246, 238, 216);
 
     private final JLabel status = label("Создай игру или подключись к хосту");
-    private final JSpinner port = new JSpinner(new SpinnerNumberModel(GameClient.DEFAULT_PORT, 1, 65535, 1));
+    private final JSpinner port;
     private final JComboBox<String> hostRole = new JComboBox<>(new String[]{"Защитник", "Атакующий"});
     private final JTextField address = new JTextField("127.0.0.1", 14);
     private final JButton hostButton = new JButton("Создать игру");
     private final JButton connectButton = new JButton("Подключиться");
 
-    ConnectionMenu() {
+    ConnectionMenu(int defaultPort) {
         super(new GridBagLayout());
+        port = new JSpinner(new SpinnerNumberModel(defaultPort, 1, 65535, 1));
         setBackground(BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(20, 20, 20, 20));
 

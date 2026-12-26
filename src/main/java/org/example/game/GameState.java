@@ -12,7 +12,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 public final class GameState {
@@ -35,26 +34,16 @@ public final class GameState {
     }
 
     private static final int COINS_PER_ROUND = 40;
-    private static final long ATTACK_INTRO_NANOS = TimeUnit.SECONDS.toNanos(2);
-    private static final long NANOS_PER_SECOND = TimeUnit.SECONDS.toNanos(1);
 
     private final GameMap map = new GameMap();
     private final Map<Cell, Tower> towers = new HashMap<>();
     private final List<Fighter> fighters = new ArrayList<>();
     private final Set<Cell> unconfirmedTowers = new HashSet<>();
     private final Set<Cell> spawns = new HashSet<>();
-    private final Cell base;
-    private final PathFinder pathFinder;
-    private final LongSupplier nanoTime;
-    private Phase phase = Phase.SETUP;
-    private final int firstRoundId;
-    private int roundId;
+    private final CombatService combat;
+    private final RoundManager rounds;
     private int defenderCoins = COINS_PER_ROUND;
     private int attackerCoins = COINS_PER_ROUND;
-    private int baseHp = BASE_MAX_HP;
-    private long phaseDeadline;
-    private int secondsLeft;
-    private Winner winner;
 
     public GameState() {
         this(1);
@@ -65,9 +54,7 @@ public final class GameState {
     }
 
     GameState(int firstRoundId, LongSupplier nanoTime) {
-        this.nanoTime = nanoTime;
-        this.firstRoundId = firstRoundId;
-        roundId = firstRoundId;
+        rounds = new RoundManager(firstRoundId, nanoTime);
         Cell foundBase = null;
         for (int y = 0; y < map.height(); y++) {
             for (int x = 0; x < map.width(); x++) {
@@ -82,12 +69,11 @@ public final class GameState {
         if (foundBase == null) {
             throw new IllegalStateException("На карте нет базы");
         }
-        base = foundBase;
-        pathFinder = new PathFinder(map, base);
+        combat = new CombatService(map, foundBase, towers, fighters);
     }
 
     public BuildResult build(Cell cell, Tower.Type type) {
-        if (phase != Phase.SETUP) {
+        if (phase() != Phase.SETUP) {
             return BuildResult.BUILD_ONLY_IN_SETUP;
         }
         if (!map.contains(cell) || map.tileAt(cell.x(), cell.y()) != Tile.GROUND) {
@@ -121,34 +107,27 @@ public final class GameState {
     }
 
     public boolean startBattle() {
-        if (phase != Phase.SETUP) {
+        if (!rounds.startBattle()) {
             return false;
         }
-        phase = Phase.ATTACK_INTRO;
-        phaseDeadline = nanoTime.getAsLong() + ATTACK_INTRO_NANOS;
         unconfirmedTowers.clear();
         return true;
     }
 
     public boolean endRound() {
-        if (phase != Phase.BATTLE) {
+        if (!rounds.endRound()) {
             return false;
         }
         fighters.clear();
-        secondsLeft = 0;
-        if (roundNumber() == MAX_ROUNDS) {
-            finishMatch(Winner.DEFENDER);
-            return true;
+        if (phase() == Phase.SETUP) {
+            defenderCoins = COINS_PER_ROUND;
+            attackerCoins = COINS_PER_ROUND;
         }
-        defenderCoins = COINS_PER_ROUND;
-        attackerCoins = COINS_PER_ROUND;
-        roundId++;
-        phase = Phase.SETUP;
         return true;
     }
 
     public DeployResult deploy(Cell cell, int count, Fighter.Type type) {
-        if (phase != Phase.BATTLE) {
+        if (phase() != Phase.BATTLE) {
             return DeployResult.BATTLE_NOT_STARTED;
         }
         if (!spawns.contains(cell)) {
@@ -162,7 +141,7 @@ public final class GameState {
             return DeployResult.NO_FIGHTERS;
         }
 
-        Set<Cell> occupied = occupiedByFighters();
+        Set<Cell> occupied = combat.occupiedByFighters();
         if (occupied.contains(cell)) {
             return DeployResult.SPAWN_OCCUPIED;
         }
@@ -186,147 +165,35 @@ public final class GameState {
     }
 
     public boolean updateTimer() {
-        if (phase == Phase.ATTACK_INTRO) {
-            long now = nanoTime.getAsLong();
-            if (phaseDeadline - now > 0) {
-                return false;
-            }
-            phase = Phase.BATTLE;
-            secondsLeft = ROUND_DURATION_SECONDS;
-            phaseDeadline = now + TimeUnit.SECONDS.toNanos(ROUND_DURATION_SECONDS);
-            return true;
-        }
-
-        if (phase != Phase.BATTLE) {
-            return false;
-        }
-        long nanosLeft = phaseDeadline - nanoTime.getAsLong();
-        if (nanosLeft <= 0) {
-            return endRound();
-        }
-
-        int remaining = (int) ((nanosLeft + NANOS_PER_SECOND - 1) / NANOS_PER_SECOND);
-        if (remaining == secondsLeft) {
-            return false;
-        }
-        secondsLeft = remaining;
-        return true;
+        return switch (rounds.updateTimer()) {
+            case UNCHANGED -> false;
+            case CHANGED -> true;
+            case TIME_UP -> endRound();
+        };
     }
 
     public boolean tick() {
         boolean timerChanged = updateTimer();
-        if (phase != Phase.BATTLE || fighters.isEmpty()) {
+        if (phase() != Phase.BATTLE || fighters.isEmpty()) {
             return timerChanged;
         }
-        boolean shot = fireTowers();
-        boolean acted = actFighters();
-        return timerChanged || shot || acted;
-    }
-
-    private boolean fireTowers() {
-        int[] incoming = new int[fighters.size()];
-        for (Tower tower : towers.values()) {
-            int target = -1;
-            int nearest = Integer.MAX_VALUE;
-            for (int i = 0; i < fighters.size(); i++) {
-                Cell cell = fighters.get(i).cell();
-                int distance = tower.cell().distanceTo(cell);
-                if (distance < nearest && tower.covers(cell)) {
-                    nearest = distance;
-                    target = i;
-                }
-            }
-            if (target >= 0) {
-                incoming[target] += tower.type().damage();
-            }
+        boolean combatChanged = combat.tick();
+        if (combat.baseHp() == 0) {
+            rounds.finishMatch(Winner.ATTACKER);
         }
-
-        boolean changed = false;
-        for (int i = incoming.length - 1; i >= 0; i--) {
-            if (incoming[i] == 0) {
-                continue;
-            }
-            Fighter wounded = fighters.get(i).takeDamage(incoming[i]);
-            if (wounded.hp() == 0) {
-                fighters.remove(i);
-            } else {
-                fighters.set(i, wounded);
-            }
-            changed = true;
-        }
-        return changed;
-    }
-
-    private boolean actFighters() {
-        Set<Cell> occupied = occupiedByFighters();
-        Set<Cell> towerCells = towers.keySet();
-        boolean changed = false;
-        for (int i = 0; i < fighters.size() && phase == Phase.BATTLE; i++) {
-            Fighter fighter = fighters.get(i);
-            Cell position = fighter.cell();
-            Cell target = pathFinder.adjacentTarget(position, towerCells);
-            if (target != null) {
-                attack(target, fighter.type().damage());
-                changed = true;
-                continue;
-            }
-
-            Cell next = pathFinder.findNextStep(position, towerCells);
-            if (!next.equals(position) && !occupied.contains(next)) {
-                occupied.remove(position);
-                occupied.add(next);
-                fighters.set(i, fighter.moveTo(next));
-                changed = true;
-            }
-        }
-        return changed;
-    }
-
-    private Set<Cell> occupiedByFighters() {
-        Set<Cell> occupied = new HashSet<>();
-        for (Fighter fighter : fighters) {
-            occupied.add(fighter.cell());
-        }
-        return occupied;
-    }
-
-    private void attack(Cell target, int damage) {
-        if (target.equals(base)) {
-            baseHp = Math.max(0, baseHp - damage);
-            if (baseHp == 0) {
-                finishMatch(Winner.ATTACKER);
-            }
-            return;
-        }
-
-        Tower damaged = towers.get(target).takeDamage(damage);
-        if (damaged.hp() == 0) {
-            towers.remove(target);
-        } else {
-            towers.put(target, damaged);
-        }
-    }
-
-    private void finishMatch(Winner winner) {
-        this.winner = winner;
-        secondsLeft = 0;
-        phase = Phase.FINISHED;
+        return timerChanged || combatChanged;
     }
 
     public Phase phase() {
-        return phase;
+        return rounds.phase();
     }
 
     public int roundId() {
-        return roundId;
+        return rounds.roundId();
     }
 
     public GameSnapshot snapshot(int players) {
-        return new GameSnapshot(phase, roundId, roundNumber(), players, defenderCoins, attackerCoins,
-                baseHp, secondsLeft, winner, fighters, towers);
-    }
-
-    private int roundNumber() {
-        return roundId - firstRoundId + 1;
+        return new GameSnapshot(phase(), roundId(), rounds.roundNumber(), players, defenderCoins, attackerCoins,
+                combat.baseHp(), rounds.secondsLeft(), rounds.winner(), fighters, towers);
     }
 }

@@ -1,6 +1,8 @@
 package org.example.net;
 
 import org.example.application.ClientCommand;
+import org.example.application.GameConnection;
+import org.example.application.GameHost;
 import org.example.application.ServerEvent;
 
 import java.io.IOException;
@@ -10,7 +12,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.function.Consumer;
 
-public final class GameClient implements AutoCloseable {
+public final class GameClient implements GameConnection {
     public static final int DEFAULT_PORT = TcpConnection.PORT;
 
     private final Socket socket = new Socket();
@@ -20,11 +22,13 @@ public final class GameClient implements AutoCloseable {
         listen(host, DEFAULT_PORT, onEvent);
     }
 
+    @Override
     public void listen(String host, int port, Consumer<ServerEvent> onEvent) throws IOException {
         listen(host, port, null, onEvent);
     }
 
-    public void listenAsHost(GameServer server, Consumer<ServerEvent> onEvent) throws IOException {
+    @Override
+    public void listenAsHost(GameHost server, Consumer<ServerEvent> onEvent) throws IOException {
         listen("127.0.0.1", server.port(), server.hostTicket(), onEvent);
     }
 
@@ -69,6 +73,7 @@ public final class GameClient implements AutoCloseable {
         }
     }
 
+    @Override
     public boolean send(ClientCommand command) {
         return outgoing.offer(command);
     }

@@ -1,18 +1,16 @@
 package org.example.net;
 
-import org.example.application.ClientCommand;
-import org.example.application.MatchSession;
-import org.example.application.MatchSession.CommandResult;
+import org.example.application.GameHost;
+import org.example.application.GameRoom;
 import org.example.application.MatchSession.Role;
-import org.example.application.MatchSession.Seat;
-import org.example.game.GameSnapshot.Phase;
+import org.example.application.ServerEvent;
+import org.example.application.ServerEvent.RejectionReason;
 import org.example.net.GameProtocol.CommandFormatException;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.util.EnumMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -26,16 +24,18 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
-public final class GameServer implements AutoCloseable {
+public final class GameServer implements GameHost {
     private static final long TICK_MILLIS = 500;
 
-    private record Peer(Socket socket, TcpConnection connection, BlockingQueue<String> outgoing) {
+    private record Peer(Socket socket, TcpConnection connection, BlockingQueue<String> outgoing)
+            implements GameRoom.Player {
         Peer(Socket socket) throws IOException {
             this(socket, new TcpConnection(socket), new ArrayBlockingQueue<>(32));
         }
 
-        void send(String message) {
-            if (!outgoing.offer(message)) {
+        @Override
+        public void send(ServerEvent event) {
+            if (!outgoing.offer(GameProtocol.encodeServerEvent(event))) {
                 closeSocket(socket);
             }
         }
@@ -59,16 +59,13 @@ public final class GameServer implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
     private final Set<Socket> connections = ConcurrentHashMap.newKeySet();
     private final ScheduledExecutorService gameLoop = Executors.newSingleThreadScheduledExecutor();
-    private final EnumMap<Role, Peer> players = new EnumMap<>(Role.class);
-    private final MatchSession session = new MatchSession();
-    private Role hostRole;
-    private Peer hostPeer;
+    private final GameRoom room;
 
     private GameServer(ServerSocket listener, Role hostRole) {
         this.listener = listener;
-        this.hostRole = hostRole;
+        room = new GameRoom(hostRole);
         hostTicket = hostRole == null ? null : UUID.randomUUID().toString();
-        gameLoop.scheduleAtFixedRate(this::tick, TICK_MILLIS, TICK_MILLIS, TimeUnit.MILLISECONDS);
+        gameLoop.scheduleAtFixedRate(room::tick, TICK_MILLIS, TICK_MILLIS, TimeUnit.MILLISECONDS);
         acceptThread = Thread.startVirtualThread(this::acceptConnections);
     }
 
@@ -92,11 +89,13 @@ public final class GameServer implements AutoCloseable {
         }
     }
 
-    int port() {
+    @Override
+    public int port() {
         return listener.getLocalPort();
     }
 
-    String hostTicket() {
+    @Override
+    public String hostTicket() {
         return hostTicket;
     }
 
@@ -139,14 +138,14 @@ public final class GameServer implements AutoCloseable {
             boolean host = hostTicket != null && socket.getInetAddress().isLoopbackAddress()
                     && GameProtocol.encodeHello(hostTicket).equals(hello);
             if (!host && !GameProtocol.encodeHello(null).equals(hello)) {
-                peer.connection().send(GameProtocol.encodeRejection("EXPECTED_HELLO"));
+                peer.connection().send(GameProtocol.encodeRejection(RejectionReason.EXPECTED_HELLO));
                 return;
             }
             socket.setSoTimeout(0);
 
-            boolean joined = gameLoop.submit(() -> join(peer, host)).get();
+            boolean joined = gameLoop.submit(() -> room.join(peer, host)).get();
             if (!joined) {
-                peer.connection().send(GameProtocol.encodeRejection("ROOM_FULL"));
+                peer.connection().send(GameProtocol.encodeRejection(RejectionReason.ROOM_FULL));
                 return;
             }
 
@@ -159,7 +158,7 @@ public final class GameServer implements AutoCloseable {
                 }
             } finally {
                 writer.interrupt();
-                gameLoop.execute(() -> leave(peer));
+                gameLoop.execute(() -> room.leave(peer));
             }
         } catch (IOException exception) {
             if (!closed.get()) {
@@ -178,111 +177,11 @@ public final class GameServer implements AutoCloseable {
         }
     }
 
-    private boolean join(Peer peer, boolean host) {
-        if (hostRole == null) {
-            for (Role role : Role.values()) {
-                if (!players.containsKey(role)) {
-                    addPlayer(peer, role);
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        Role role = host ? hostRole : opposite(hostRole);
-        if (players.containsKey(role)) {
-            return false;
-        }
-        if (host) {
-            hostPeer = peer;
-        }
-        addPlayer(peer, role);
-        return true;
-    }
-
-    private void addPlayer(Peer peer, Role role) {
-        players.put(role, peer);
-        peer.send(GameProtocol.encodeRole(role, seatOf(peer)));
-        broadcastState();
-    }
-
-    private Seat seatOf(Peer peer) {
-        if (hostRole == null) {
-            return Seat.STANDALONE;
-        }
-        return peer == hostPeer ? Seat.HOST : Seat.GUEST;
-    }
-
-    private void leave(Peer peer) {
-        if (players.values().remove(peer)) {
-            if (peer == hostPeer) {
-                hostPeer = null;
-            }
-            if (session.phase() != Phase.SETUP || !players.containsKey(Role.DEFENDER)) {
-                session.reset();
-            }
-            broadcastState();
-        }
-    }
-
     private void onCommand(Peer peer, String line) {
-        ClientCommand command;
         try {
-            command = GameProtocol.decodeCommand(line);
+            room.apply(peer, GameProtocol.decodeCommand(line));
         } catch (CommandFormatException exception) {
-            peer.send(GameProtocol.encodeRejection(exception.getMessage()));
-            return;
-        }
-
-        CommandResult result = session.apply(roleOf(peer), seatOf(peer), players.size(), command);
-        switch (result.outcome()) {
-            case APPLIED -> broadcastState();
-            case ROLES_SWAPPED -> {
-                swapRoles();
-                broadcastState();
-            }
-            case NO_CHANGE -> peer.send(encodeCurrentState());
-            case REJECTED -> peer.send(GameProtocol.encodeRejection(result.reason()));
-        }
-    }
-
-    private void swapRoles() {
-        Peer defender = players.get(Role.DEFENDER);
-        Peer attacker = players.get(Role.ATTACKER);
-        players.put(Role.DEFENDER, attacker);
-        players.put(Role.ATTACKER, defender);
-        hostRole = opposite(hostRole);
-        attacker.send(GameProtocol.encodeRole(Role.DEFENDER, seatOf(attacker)));
-        defender.send(GameProtocol.encodeRole(Role.ATTACKER, seatOf(defender)));
-    }
-
-    private static Role opposite(Role role) {
-        return role == Role.DEFENDER ? Role.ATTACKER : Role.DEFENDER;
-    }
-
-    private Role roleOf(Peer peer) {
-        for (var entry : players.entrySet()) {
-            if (entry.getValue() == peer) {
-                return entry.getKey();
-            }
-        }
-        return null;
-    }
-
-    private void tick() {
-        if (session.tick()) {
-            broadcastState();
-        }
-    }
-
-    private String encodeCurrentState() {
-        return GameProtocol.encodeState(session.snapshot(players.size()));
-    }
-
-    private void broadcastState() {
-        String state = encodeCurrentState();
-        for (Peer peer : players.values()) {
-            peer.send(state);
+            peer.send(new ServerEvent.Rejected(exception.reason()));
         }
     }
 
