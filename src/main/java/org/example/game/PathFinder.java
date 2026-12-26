@@ -1,7 +1,7 @@
 package org.example.game;
 
-import org.example.game.GameMap.Tile;
-import org.example.game.GameSnapshot.Cell;
+import org.example.game.enums.Tile;
+import org.example.game.model.Cell;
 
 import java.util.ArrayDeque;
 import java.util.HashMap;

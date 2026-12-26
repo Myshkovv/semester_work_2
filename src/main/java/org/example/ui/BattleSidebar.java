@@ -1,8 +1,8 @@
 package org.example.ui;
 
-import org.example.application.MatchSession.Role;
-import org.example.game.Fighter;
-import org.example.game.Tower;
+import org.example.application.enums.Role;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.TowerType;
 import org.example.presentation.SidebarState;
 
 import javax.swing.BorderFactory;
@@ -39,8 +39,8 @@ final class BattleSidebar extends JPanel {
     private final JLabel balance = label("—");
     private final CardLayout cards = new CardLayout();
     private final JPanel choices = new JPanel(cards);
-    private final Map<Tower.Type, JToggleButton> towerButtons = new EnumMap<>(Tower.Type.class);
-    private final Map<Fighter.Type, JToggleButton> fighterButtons = new EnumMap<>(Fighter.Type.class);
+    private final Map<TowerType, JToggleButton> towerButtons = new EnumMap<>(TowerType.class);
+    private final Map<FighterType, JToggleButton> fighterButtons = new EnumMap<>(FighterType.class);
     private final SpinnerNumberModel groupSize = new SpinnerNumberModel(1, 1, 1, 1);
     private final JSpinner groupSpinner = new JSpinner(groupSize);
     private final JPanel deployment = new JPanel(new BorderLayout(0, 6));
@@ -63,16 +63,16 @@ final class BattleSidebar extends JPanel {
 
         JPanel towerChoices = card();
         ButtonGroup towers = new ButtonGroup();
-        addTower(towerChoices, towers, Tower.Type.BASIC, "Башня");
-        addTower(towerChoices, towers, Tower.Type.WATCH, "Дозорная башня");
-        towerButtons.get(Tower.Type.BASIC).setSelected(true);
+        addTower(towerChoices, towers, TowerType.BASIC, "Башня");
+        addTower(towerChoices, towers, TowerType.WATCH, "Дозорная башня");
+        towerButtons.get(TowerType.BASIC).setSelected(true);
         choices.add(towerChoices, Role.DEFENDER.name());
 
         JPanel fighterChoices = card();
         ButtonGroup fighters = new ButtonGroup();
-        addFighter(fighterChoices, fighters, Fighter.Type.BASIC, "Боец");
-        addFighter(fighterChoices, fighters, Fighter.Type.HEAVY, "Тяжёлый боец");
-        fighterButtons.get(Fighter.Type.BASIC).setSelected(true);
+        addFighter(fighterChoices, fighters, FighterType.BASIC, "Боец");
+        addFighter(fighterChoices, fighters, FighterType.HEAVY, "Тяжёлый боец");
+        fighterButtons.get(FighterType.BASIC).setSelected(true);
         choices.add(fighterChoices, Role.ATTACKER.name());
 
         choices.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -117,11 +117,11 @@ final class BattleSidebar extends JPanel {
         groupSpinner.setEnabled(limit > 0);
     }
 
-    Tower.Type selectedTower() {
+    TowerType selectedTower() {
         return state.role() == Role.DEFENDER ? selected(towerButtons) : null;
     }
 
-    Fighter.Type selectedFighter() {
+    FighterType selectedFighter() {
         return state.role() == Role.ATTACKER ? selected(fighterButtons) : null;
     }
 
@@ -141,7 +141,7 @@ final class BattleSidebar extends JPanel {
         return null;
     }
 
-    private void addTower(JPanel card, ButtonGroup group, Tower.Type type, String name) {
+    private void addTower(JPanel card, ButtonGroup group, TowerType type, String name) {
         JToggleButton button = choice(name, type.price(), "Дальность " + type.range(),
                 type.maxHp(), type.damage(), GameSprites.tower(type));
         group.add(button);
@@ -149,7 +149,7 @@ final class BattleSidebar extends JPanel {
         towerButtons.put(type, button);
     }
 
-    private void addFighter(JPanel card, ButtonGroup group, Fighter.Type type, String name) {
+    private void addFighter(JPanel card, ButtonGroup group, FighterType type, String name) {
         JToggleButton button = choice(name, type.price(), "HP " + type.maxHp() + " · Урон " + type.damage(),
                 type.maxHp(), type.damage(), GameSprites.fighter(type));
         group.add(button);

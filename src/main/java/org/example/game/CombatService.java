@@ -1,6 +1,8 @@
 package org.example.game;
 
-import org.example.game.GameSnapshot.Cell;
+import org.example.game.model.Cell;
+import org.example.game.model.Fighter;
+import org.example.game.model.Tower;
 
 import java.util.HashSet;
 import java.util.List;

@@ -1,11 +1,11 @@
 package org.example.presentation;
 
-import org.example.application.MatchSession.Role;
-import org.example.game.Fighter;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Phase;
+import org.example.application.enums.Role;
 import org.example.game.GameState;
-import org.example.game.Tower;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.Phase;
+import org.example.game.enums.TowerType;
+import org.example.game.model.GameSnapshot;
 
 public record SidebarState(Role role, int coins, boolean building, boolean deploying) {
     public static final SidebarState EMPTY = new SidebarState(null, 0, false, false);
@@ -20,15 +20,15 @@ public record SidebarState(Role role, int coins, boolean building, boolean deplo
         };
     }
 
-    public boolean canBuy(Tower.Type type) {
+    public boolean canBuy(TowerType type) {
         return building && coins >= type.price();
     }
 
-    public boolean canBuy(Fighter.Type type) {
+    public boolean canBuy(FighterType type) {
         return maxGroupSize(type) > 0;
     }
 
-    public int maxGroupSize(Fighter.Type type) {
+    public int maxGroupSize(FighterType type) {
         if (!deploying || type == null) {
             return 0;
         }

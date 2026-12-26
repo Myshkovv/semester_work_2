@@ -1,7 +1,7 @@
 package org.example.application;
 
-import org.example.game.Fighter;
-import org.example.game.GameSnapshot.Cell;
+import org.example.game.enums.FighterType;
+import org.example.game.model.Cell;
 
-public record DeployCommand(int roundId, Cell cell, int count, Fighter.Type type) implements ClientCommand {
+public record DeployCommand(int roundId, Cell cell, int count, FighterType type) implements ClientCommand {
 }

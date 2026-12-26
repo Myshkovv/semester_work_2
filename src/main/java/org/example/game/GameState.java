@@ -1,9 +1,17 @@
 package org.example.game;
 
-import org.example.game.GameMap.Tile;
-import org.example.game.GameSnapshot.Cell;
-import org.example.game.GameSnapshot.Phase;
-import org.example.game.GameSnapshot.Winner;
+import org.example.game.enums.BuildResult;
+import org.example.game.enums.DeployResult;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.Phase;
+import org.example.game.enums.RemoveResult;
+import org.example.game.enums.Tile;
+import org.example.game.enums.TowerType;
+import org.example.game.enums.Winner;
+import org.example.game.model.Cell;
+import org.example.game.model.Fighter;
+import org.example.game.model.GameSnapshot;
+import org.example.game.model.Tower;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -19,19 +27,6 @@ public final class GameState {
     public static final int MAX_DEPLOY_GROUP = 4;
     public static final int MAX_ROUNDS = 10;
     public static final int ROUND_DURATION_SECONDS = 30;
-
-    public enum BuildResult {
-        OK, BUILD_ONLY_IN_SETUP, INVALID_CELL, OCCUPIED, NO_TOWERS
-    }
-
-    public enum RemoveResult {
-        OK, NO_TOWER, TOWER_CONFIRMED
-    }
-
-    public enum DeployResult {
-        OK, BATTLE_NOT_STARTED, INVALID_SPAWN, INVALID_GROUP_SIZE,
-        SPAWN_OCCUPIED, NO_FIGHTERS, NOT_ENOUGH_SPAWNS
-    }
 
     private static final int COINS_PER_ROUND = 40;
 
@@ -72,7 +67,7 @@ public final class GameState {
         combat = new CombatService(map, foundBase, towers, fighters);
     }
 
-    public BuildResult build(Cell cell, Tower.Type type) {
+    public BuildResult build(Cell cell, TowerType type) {
         if (phase() != Phase.SETUP) {
             return BuildResult.BUILD_ONLY_IN_SETUP;
         }
@@ -126,7 +121,7 @@ public final class GameState {
         return true;
     }
 
-    public DeployResult deploy(Cell cell, int count, Fighter.Type type) {
+    public DeployResult deploy(Cell cell, int count, FighterType type) {
         if (phase() != Phase.BATTLE) {
             return DeployResult.BATTLE_NOT_STARTED;
         }

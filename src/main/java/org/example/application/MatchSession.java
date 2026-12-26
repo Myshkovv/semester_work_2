@@ -1,23 +1,17 @@
 package org.example.application;
 
-import org.example.application.ServerEvent.RejectionReason;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Phase;
+import org.example.application.enums.Outcome;
+import org.example.application.enums.RejectionReason;
+import org.example.application.enums.Role;
+import org.example.application.enums.Seat;
 import org.example.game.GameState;
+import org.example.game.enums.BuildResult;
+import org.example.game.enums.DeployResult;
+import org.example.game.enums.Phase;
+import org.example.game.enums.RemoveResult;
+import org.example.game.model.GameSnapshot;
 
 public final class MatchSession {
-    public enum Role {
-        DEFENDER, ATTACKER
-    }
-
-    public enum Seat {
-        HOST, GUEST, STANDALONE
-    }
-
-    public enum Outcome {
-        APPLIED, ROLES_SWAPPED, NO_CHANGE, REJECTED
-    }
-
     public record CommandResult(Outcome outcome, RejectionReason reason) {
     }
 
@@ -77,7 +71,7 @@ public final class MatchSession {
         return swapRoles ? ROLES_SWAPPED : APPLIED;
     }
 
-    private static CommandResult fromGameResult(GameState.BuildResult result) {
+    private static CommandResult fromGameResult(BuildResult result) {
         return switch (result) {
             case OK -> APPLIED;
             case BUILD_ONLY_IN_SETUP -> reject(RejectionReason.BUILD_ONLY_IN_SETUP);
@@ -87,7 +81,7 @@ public final class MatchSession {
         };
     }
 
-    private static CommandResult fromGameResult(GameState.RemoveResult result) {
+    private static CommandResult fromGameResult(RemoveResult result) {
         return switch (result) {
             case OK -> APPLIED;
             case NO_TOWER -> reject(RejectionReason.NO_TOWER);
@@ -95,7 +89,7 @@ public final class MatchSession {
         };
     }
 
-    private static CommandResult fromGameResult(GameState.DeployResult result) {
+    private static CommandResult fromGameResult(DeployResult result) {
         return switch (result) {
             case OK -> APPLIED;
             case BATTLE_NOT_STARTED -> reject(RejectionReason.BATTLE_NOT_STARTED);

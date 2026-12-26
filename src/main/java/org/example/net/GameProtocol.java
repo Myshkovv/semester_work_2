@@ -2,16 +2,18 @@ package org.example.net;
 
 import org.example.application.ClientCommand;
 import org.example.application.DeployCommand;
-import org.example.application.MatchSession.Role;
-import org.example.application.MatchSession.Seat;
 import org.example.application.ServerEvent;
-import org.example.application.ServerEvent.RejectionReason;
-import org.example.game.Fighter;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Cell;
-import org.example.game.GameSnapshot.Phase;
-import org.example.game.GameSnapshot.Winner;
-import org.example.game.Tower;
+import org.example.application.enums.RejectionReason;
+import org.example.application.enums.Role;
+import org.example.application.enums.Seat;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.Phase;
+import org.example.game.enums.TowerType;
+import org.example.game.enums.Winner;
+import org.example.game.model.Cell;
+import org.example.game.model.Fighter;
+import org.example.game.model.GameSnapshot;
+import org.example.game.model.Tower;
 
 import java.util.Arrays;
 import java.util.HashMap;
@@ -66,7 +68,7 @@ public final class GameProtocol {
 
     private static ClientCommand.Build decodeBuild(String[] parts) {
         int roundId = decodeRoundId(parts, parts.length == 5 ? 5 : 4);
-        Tower.Type type = parts.length == 5 ? Tower.Type.valueOf(parts[4]) : Tower.Type.BASIC;
+        TowerType type = parts.length == 5 ? TowerType.valueOf(parts[4]) : TowerType.BASIC;
         return new ClientCommand.Build(roundId, decodeCell(parts, 2), type);
     }
 
@@ -77,7 +79,7 @@ public final class GameProtocol {
         int roundId = Integer.parseInt(parts[1]);
         Cell cell = decodeCell(parts, 2);
         int count = parts.length >= 5 ? Integer.parseInt(parts[4]) : 1;
-        Fighter.Type type = parts.length == 6 ? Fighter.Type.valueOf(parts[5]) : Fighter.Type.BASIC;
+        FighterType type = parts.length == 6 ? FighterType.valueOf(parts[5]) : FighterType.BASIC;
         return new DeployCommand(roundId, cell, count, type);
     }
 
@@ -200,7 +202,7 @@ public final class GameProtocol {
         for (int i = 11; i < parts.length; i++) {
             String[] fields = splitPiece(parts[i]);
             Cell cell = decodeCell(fields);
-            towers.put(cell, new Tower(cell, Tower.Type.valueOf(fields[3]), Integer.parseInt(fields[2])));
+            towers.put(cell, new Tower(cell, TowerType.valueOf(fields[3]), Integer.parseInt(fields[2])));
         }
 
         return new GameSnapshot(
@@ -224,7 +226,7 @@ public final class GameProtocol {
 
     private static Fighter decodeFighter(String value) {
         String[] fields = splitPiece(value);
-        return new Fighter(decodeCell(fields), Fighter.Type.valueOf(fields[3]), Integer.parseInt(fields[2]));
+        return new Fighter(decodeCell(fields), FighterType.valueOf(fields[3]), Integer.parseInt(fields[2]));
     }
 
     private static Cell decodeCell(String[] fields) {

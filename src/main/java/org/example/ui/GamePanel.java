@@ -1,13 +1,14 @@
 package org.example.ui;
 
-import org.example.game.Fighter;
 import org.example.game.GameMap;
-import org.example.game.GameMap.Tile;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Cell;
-import org.example.game.GameSnapshot.Phase;
 import org.example.game.GameState;
-import org.example.game.Tower;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.Phase;
+import org.example.game.enums.Tile;
+import org.example.game.model.Cell;
+import org.example.game.model.Fighter;
+import org.example.game.model.GameSnapshot;
+import org.example.game.model.Tower;
 
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
@@ -165,7 +166,7 @@ public final class GamePanel extends JPanel {
                     Cell cell = fighter.cell();
                     int left = board.x + cell.x() * cellSize;
                     int top = board.y + cell.y() * cellSize;
-                    int height = fighter.type() == Fighter.Type.HEAVY ? cellSize * 7 / 10 : cellSize * 3 / 5;
+                    int height = fighter.type() == FighterType.HEAVY ? cellSize * 7 / 10 : cellSize * 3 / 5;
                     drawSprite(canvas, GameSprites.fighter(fighter.type()), left, top, cellSize, height);
                     drawHealth(canvas, left, top, cellSize, fighter.hp(), fighter.type().maxHp());
                 }

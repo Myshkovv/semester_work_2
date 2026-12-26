@@ -1,6 +1,6 @@
 package org.example.ui;
 
-import org.example.application.MatchSession.Role;
+import org.example.application.enums.Role;
 import org.example.presentation.GamePresenter;
 
 import javax.swing.BorderFactory;
@@ -97,7 +97,7 @@ final class ConnectionMenu extends JPanel {
         return label;
     }
 
-    void bind(GamePresenter presenter) {
+    public void bind(GamePresenter presenter) {
         hostButton.addActionListener(event -> {
             int value = readPort();
             if (value > 0) {

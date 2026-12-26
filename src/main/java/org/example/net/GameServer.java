@@ -2,9 +2,9 @@ package org.example.net;
 
 import org.example.application.GameHost;
 import org.example.application.GameRoom;
-import org.example.application.MatchSession.Role;
 import org.example.application.ServerEvent;
-import org.example.application.ServerEvent.RejectionReason;
+import org.example.application.enums.RejectionReason;
+import org.example.application.enums.Role;
 import org.example.net.GameProtocol.CommandFormatException;
 
 import java.io.IOException;

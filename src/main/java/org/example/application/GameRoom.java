@@ -1,13 +1,12 @@
 package org.example.application;
 
 import org.example.application.MatchSession.CommandResult;
-import org.example.application.MatchSession.Role;
-import org.example.application.MatchSession.Seat;
-import org.example.game.GameSnapshot.Phase;
+import org.example.application.enums.Role;
+import org.example.application.enums.Seat;
+import org.example.game.enums.Phase;
 
 import java.util.EnumMap;
 
-/** Все операции комнаты выполняются в одном потоке игрового цикла. */
 public final class GameRoom {
     @FunctionalInterface
     public interface Player {

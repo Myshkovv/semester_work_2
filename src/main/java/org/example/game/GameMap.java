@@ -1,14 +1,11 @@
 package org.example.game;
 
-import org.example.game.GameSnapshot.Cell;
+import org.example.game.enums.Tile;
+import org.example.game.model.Cell;
 
 import java.util.List;
 
 public final class GameMap {
-    public enum Tile {
-        GROUND, MOUNTAIN, BASE, SPAWN
-    }
-
     private static final List<String> ROWS = List.of(
             "SSSSSSSSSSSSSSSSSSSSSSSS",
             "S....###........##.....S",

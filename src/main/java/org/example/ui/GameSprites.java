@@ -1,7 +1,7 @@
 package org.example.ui;
 
-import org.example.game.Fighter;
-import org.example.game.Tower;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.TowerType;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -10,21 +10,21 @@ import java.io.InputStream;
 import java.util.Map;
 
 final class GameSprites {
-    private static final Map<Tower.Type, BufferedImage> TOWERS = Map.of(
-            Tower.Type.BASIC, load("tower.png"),
-            Tower.Type.WATCH, load("watch-tower.png"));
-    private static final Map<Fighter.Type, BufferedImage> FIGHTERS = Map.of(
-            Fighter.Type.BASIC, load("fighter.png"),
-            Fighter.Type.HEAVY, load("heavy-fighter.png"));
+    private static final Map<TowerType, BufferedImage> TOWERS = Map.of(
+            TowerType.BASIC, load("tower.png"),
+            TowerType.WATCH, load("watch-tower.png"));
+    private static final Map<FighterType, BufferedImage> FIGHTERS = Map.of(
+            FighterType.BASIC, load("fighter.png"),
+            FighterType.HEAVY, load("heavy-fighter.png"));
 
     private GameSprites() {
     }
 
-    static BufferedImage tower(Tower.Type type) {
+    static BufferedImage tower(TowerType type) {
         return TOWERS.get(type);
     }
 
-    static BufferedImage fighter(Fighter.Type type) {
+    static BufferedImage fighter(FighterType type) {
         return FIGHTERS.get(type);
     }
 

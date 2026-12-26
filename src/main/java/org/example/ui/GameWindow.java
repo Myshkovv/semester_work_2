@@ -1,10 +1,10 @@
 package org.example.ui;
 
 import org.example.game.GameMap;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Phase;
-import org.example.game.GameSnapshot.Winner;
 import org.example.game.GameState;
+import org.example.game.enums.Phase;
+import org.example.game.enums.Winner;
+import org.example.game.model.GameSnapshot;
 import org.example.presentation.GamePresenter;
 import org.example.presentation.GameView;
 import org.example.presentation.SidebarState;

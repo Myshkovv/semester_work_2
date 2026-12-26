@@ -1,13 +1,10 @@
 package org.example.presentation;
 
-import org.example.game.GameSnapshot;
+import org.example.game.model.GameSnapshot;
+import org.example.presentation.enums.AnnouncementStyle;
 
 public interface GameView {
     record RoundControls(boolean canStart, boolean canEnd, boolean canRestart, boolean canSwapRoles) {
-    }
-
-    enum AnnouncementStyle {
-        ROUND, ATTACK, VICTORY, DEFEAT
     }
 
     record Announcement(String text, AnnouncementStyle style) {

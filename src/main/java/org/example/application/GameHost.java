@@ -1,10 +1,9 @@
 package org.example.application;
 
-import org.example.application.MatchSession.Role;
+import org.example.application.enums.Role;
 
 import java.io.IOException;
 
-/** Локальный сервер, запущенный на время игры хоста. */
 public interface GameHost extends AutoCloseable {
     @FunctionalInterface
     interface Factory {

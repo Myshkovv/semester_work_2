@@ -1,6 +1,6 @@
 package org.example.application;
 
-import org.example.application.MatchSession.Role;
+import org.example.application.enums.Role;
 
 import java.io.IOException;
 import java.util.concurrent.Executor;
@@ -25,7 +25,6 @@ public final class ConnectionService implements AutoCloseable {
     private final Executor events;
     private GameConnection active;
 
-    // Вызовы сервиса и обработка событий выполняются в одном потоке.
     public ConnectionService(Supplier<GameConnection> clientFactory, GameHost.Factory hostFactory,
                              Executor network, Executor events) {
         this.clientFactory = clientFactory;

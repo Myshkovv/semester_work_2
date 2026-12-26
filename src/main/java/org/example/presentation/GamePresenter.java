@@ -3,19 +3,19 @@ package org.example.presentation;
 import org.example.application.ClientCommand;
 import org.example.application.ConnectionService;
 import org.example.application.DeployCommand;
-import org.example.application.MatchSession.Role;
-import org.example.application.MatchSession.Seat;
 import org.example.application.ServerEvent;
-import org.example.application.ServerEvent.RejectionReason;
-import org.example.game.Fighter;
-import org.example.game.GameSnapshot;
-import org.example.game.GameSnapshot.Cell;
-import org.example.game.GameSnapshot.Phase;
-import org.example.game.GameSnapshot.Winner;
-import org.example.game.Tower;
+import org.example.application.enums.RejectionReason;
+import org.example.application.enums.Role;
+import org.example.application.enums.Seat;
+import org.example.game.enums.FighterType;
+import org.example.game.enums.Phase;
+import org.example.game.enums.TowerType;
+import org.example.game.enums.Winner;
+import org.example.game.model.Cell;
+import org.example.game.model.GameSnapshot;
 import org.example.presentation.GameView.Announcement;
-import org.example.presentation.GameView.AnnouncementStyle;
 import org.example.presentation.GameView.RoundControls;
+import org.example.presentation.enums.AnnouncementStyle;
 
 import java.io.IOException;
 
@@ -50,7 +50,7 @@ public final class GamePresenter implements ConnectionService.Listener {
         view.setConnectionEnabled(false);
     }
 
-    public void onCellClick(int x, int y, int groupSize, Tower.Type towerType, Fighter.Type fighterType) {
+    public void onCellClick(int x, int y, int groupSize, TowerType towerType, FighterType fighterType) {
         if (role == null || snapshot == null || snapshot.phase() == Phase.FINISHED) {
             return;
         }

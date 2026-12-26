@@ -1,16 +1,13 @@
 package org.example.game;
 
-import org.example.game.GameSnapshot.Phase;
-import org.example.game.GameSnapshot.Winner;
+import org.example.game.enums.Phase;
+import org.example.game.enums.TimerUpdate;
+import org.example.game.enums.Winner;
 
 import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 
 final class RoundManager {
-    enum TimerUpdate {
-        UNCHANGED, CHANGED, TIME_UP
-    }
-
     private static final long ATTACK_INTRO_NANOS = TimeUnit.SECONDS.toNanos(2);
     private static final long NANOS_PER_SECOND = TimeUnit.SECONDS.toNanos(1);
 
