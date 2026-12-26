@@ -29,6 +29,7 @@ public final class GameState {
     public static final int ROUND_DURATION_SECONDS = 30;
 
     private static final int COINS_PER_ROUND = 40;
+    private static final int ATTACKER_ROUND_INCREASE = 20;
 
     private final GameMap map = new GameMap();
     private final Map<Cell, Tower> towers = new HashMap<>();
@@ -116,7 +117,7 @@ public final class GameState {
         fighters.clear();
         if (phase() == Phase.SETUP) {
             defenderCoins = COINS_PER_ROUND;
-            attackerCoins = COINS_PER_ROUND;
+            attackerCoins = COINS_PER_ROUND + (rounds.roundNumber() - 1) * ATTACKER_ROUND_INCREASE;
         }
         return true;
     }
