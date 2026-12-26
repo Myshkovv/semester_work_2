@@ -3,6 +3,7 @@ package org.example.net;
 import org.example.application.ClientCommand;
 import org.example.application.DeployCommand;
 import org.example.application.MatchSession.Role;
+import org.example.application.MatchSession.Seat;
 import org.example.application.ServerEvent;
 import org.example.application.ServerEvent.RejectionReason;
 import org.example.game.Fighter;
@@ -24,13 +25,15 @@ public final class GameProtocol {
 
     static String encodeCommand(ClientCommand command) {
         return switch (command) {
-            case ClientCommand.Build build -> encodeCellCommand("BUILD", build.roundId(), build.cell());
+            case ClientCommand.Build build -> encodeCellCommand("BUILD", build.roundId(), build.cell())
+                    + " " + build.type().name();
             case ClientCommand.Remove remove -> encodeCellCommand("REMOVE", remove.roundId(), remove.cell());
             case DeployCommand deploy -> encodeCellCommand("DEPLOY", deploy.roundId(), deploy.cell())
-                    + " " + deploy.count();
+                    + " " + deploy.count() + " " + deploy.type().name();
             case ClientCommand.Ready ready -> "READY " + ready.roundId();
             case ClientCommand.EndRound end -> "END_ROUND " + end.roundId();
-            case ClientCommand.NewGame restart -> "NEW_GAME " + restart.roundId();
+            case ClientCommand.NewGame restart -> "NEW_GAME " + restart.roundId()
+                    + (restart.swapRoles() ? " SWAP" : "");
         };
     }
 
@@ -46,24 +49,43 @@ public final class GameProtocol {
 
         try {
             return switch (parts[0]) {
-                case "BUILD" -> new ClientCommand.Build(decodeRoundId(parts, 4), decodeCell(parts, 2));
+                case "BUILD" -> decodeBuild(parts);
                 case "REMOVE" -> new ClientCommand.Remove(decodeRoundId(parts, 4), decodeCell(parts, 2));
                 case "DEPLOY" -> decodeDeploy(parts);
                 case "READY" -> new ClientCommand.Ready(decodeRoundId(parts, 2));
                 case "END_ROUND" -> new ClientCommand.EndRound(decodeRoundId(parts, 2));
-                case "NEW_GAME" -> new ClientCommand.NewGame(decodeRoundId(parts, 2));
+                case "NEW_GAME" -> decodeNewGame(parts);
                 default -> throw new CommandFormatException("UNKNOWN_COMMAND");
             };
-        } catch (NumberFormatException exception) {
+        } catch (CommandFormatException exception) {
+            throw exception;
+        } catch (IllegalArgumentException exception) {
             throw new CommandFormatException("BAD_COMMAND");
         }
     }
 
-    private static DeployCommand decodeDeploy(String[] parts) {
+    private static ClientCommand.Build decodeBuild(String[] parts) {
         int roundId = decodeRoundId(parts, parts.length == 5 ? 5 : 4);
+        Tower.Type type = parts.length == 5 ? Tower.Type.valueOf(parts[4]) : Tower.Type.BASIC;
+        return new ClientCommand.Build(roundId, decodeCell(parts, 2), type);
+    }
+
+    private static DeployCommand decodeDeploy(String[] parts) {
+        if (parts.length < 4 || parts.length > 6) {
+            throw new CommandFormatException("BAD_COMMAND");
+        }
+        int roundId = Integer.parseInt(parts[1]);
         Cell cell = decodeCell(parts, 2);
-        int count = parts.length == 5 ? Integer.parseInt(parts[4]) : 1;
-        return new DeployCommand(roundId, cell, count);
+        int count = parts.length >= 5 ? Integer.parseInt(parts[4]) : 1;
+        Fighter.Type type = parts.length == 6 ? Fighter.Type.valueOf(parts[5]) : Fighter.Type.BASIC;
+        return new DeployCommand(roundId, cell, count, type);
+    }
+
+    private static ClientCommand.NewGame decodeNewGame(String[] parts) {
+        if (parts.length == 3 && parts[2].equals("SWAP")) {
+            return new ClientCommand.NewGame(decodeRoundId(parts, 3), true);
+        }
+        return new ClientCommand.NewGame(decodeRoundId(parts, 2));
     }
 
     private static int decodeRoundId(String[] parts, int expectedLength) {
@@ -87,10 +109,17 @@ public final class GameProtocol {
 
         return switch (parts[0]) {
             case "STATE" -> new ServerEvent.StateUpdated(decodeState(parts));
-            case "ROLE" -> new ServerEvent.RoleAssigned(Role.valueOf(decodeArgument(parts)));
+            case "ROLE" -> decodeRole(parts);
             case "REJECT" -> new ServerEvent.Rejected(decodeRejectionReason(decodeArgument(parts)));
             default -> throw new IllegalArgumentException("Неизвестный ответ сервера");
         };
+    }
+
+    private static ServerEvent.RoleAssigned decodeRole(String[] parts) {
+        if (parts.length == 3) {
+            return new ServerEvent.RoleAssigned(Role.valueOf(parts[1]), Seat.valueOf(parts[2]));
+        }
+        return new ServerEvent.RoleAssigned(Role.valueOf(decodeArgument(parts)), Seat.STANDALONE);
     }
 
     private static String decodeArgument(String[] parts) {
@@ -108,8 +137,12 @@ public final class GameProtocol {
         }
     }
 
-    static String encodeRole(Role role) {
-        return "ROLE " + role.name();
+    static String encodeHello(String hostTicket) {
+        return hostTicket == null ? "HELLO 2" : "HELLO 2 HOST " + hostTicket;
+    }
+
+    static String encodeRole(Role role, Seat seat) {
+        return "ROLE " + role.name() + (seat == Seat.STANDALONE ? "" : " " + seat.name());
     }
 
     static String encodeRejection(String code) {
@@ -123,18 +156,18 @@ public final class GameProtocol {
         line.add(Integer.toString(snapshot.roundId()));
         line.add(Integer.toString(snapshot.round()));
         line.add(Integer.toString(snapshot.players()));
-        line.add(Integer.toString(snapshot.towersLeft()));
-        line.add(Integer.toString(snapshot.fightersLeft()));
+        line.add(Integer.toString(snapshot.defenderCoins()));
+        line.add(Integer.toString(snapshot.attackerCoins()));
         line.add(Integer.toString(snapshot.baseHp()));
         line.add(Integer.toString(snapshot.secondsLeft()));
         line.add(snapshot.winner() == null ? "-" : snapshot.winner().name());
         StringJoiner fighters = new StringJoiner(";").setEmptyValue("-");
         for (Fighter fighter : snapshot.fighters()) {
-            fighters.add(encodePiece(fighter.cell(), fighter.hp()));
+            fighters.add(encodePiece(fighter.cell(), fighter.hp(), fighter.type().name()));
         }
         line.add(fighters.toString());
         for (Tower tower : snapshot.towers().values()) {
-            line.add(encodePiece(tower.cell(), tower.hp()));
+            line.add(encodePiece(tower.cell(), tower.hp(), tower.type().name()));
         }
         return line.toString();
     }
@@ -152,7 +185,7 @@ public final class GameProtocol {
         for (int i = 11; i < parts.length; i++) {
             String[] fields = splitPiece(parts[i]);
             Cell cell = decodeCell(fields);
-            towers.put(cell, new Tower(cell, Integer.parseInt(fields[2])));
+            towers.put(cell, new Tower(cell, Tower.Type.valueOf(fields[3]), Integer.parseInt(fields[2])));
         }
 
         return new GameSnapshot(
@@ -163,8 +196,8 @@ public final class GameProtocol {
         );
     }
 
-    private static String encodePiece(Cell cell, int hp) {
-        return cell.x() + "," + cell.y() + "," + hp;
+    private static String encodePiece(Cell cell, int hp, String type) {
+        return cell.x() + "," + cell.y() + "," + hp + "," + type;
     }
 
     private static List<Fighter> decodeFighters(String value) {
@@ -176,7 +209,7 @@ public final class GameProtocol {
 
     private static Fighter decodeFighter(String value) {
         String[] fields = splitPiece(value);
-        return new Fighter(decodeCell(fields), Integer.parseInt(fields[2]));
+        return new Fighter(decodeCell(fields), Fighter.Type.valueOf(fields[3]), Integer.parseInt(fields[2]));
     }
 
     private static Cell decodeCell(String[] fields) {
@@ -189,8 +222,8 @@ public final class GameProtocol {
 
     private static String[] splitPiece(String value) {
         String[] fields = value.split(",", -1);
-        if (fields.length != 3) {
-            throw new IllegalArgumentException("Некорректные координаты или HP");
+        if (fields.length != 4) {
+            throw new IllegalArgumentException("Некорректные координаты, HP или тип фигуры");
         }
         return fields;
     }

@@ -3,10 +3,10 @@ package org.example.game;
 import java.util.List;
 import java.util.Map;
 
-public record GameSnapshot(Phase phase, int roundId, int round, int players, int towersLeft, int fightersLeft,
+public record GameSnapshot(Phase phase, int roundId, int round, int players, int defenderCoins, int attackerCoins,
                            int baseHp, int secondsLeft, Winner winner, List<Fighter> fighters, Map<Cell, Tower> towers) {
     public enum Phase {
-        SETUP, BATTLE, FINISHED
+        SETUP, ATTACK_INTRO, BATTLE, FINISHED
     }
 
     public enum Winner {
@@ -23,4 +23,5 @@ public record GameSnapshot(Phase phase, int roundId, int round, int players, int
         fighters = List.copyOf(fighters);
         towers = Map.copyOf(towers);
     }
+
 }

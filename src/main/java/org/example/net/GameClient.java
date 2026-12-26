@@ -11,15 +11,29 @@ import java.util.concurrent.BlockingQueue;
 import java.util.function.Consumer;
 
 public final class GameClient implements AutoCloseable {
+    public static final int DEFAULT_PORT = TcpConnection.PORT;
+
     private final Socket socket = new Socket();
     private final BlockingQueue<ClientCommand> outgoing = new ArrayBlockingQueue<>(32);
 
     public void listen(String host, Consumer<ServerEvent> onEvent) throws IOException {
-        socket.connect(new InetSocketAddress(host, TcpConnection.PORT), 3000);
+        listen(host, DEFAULT_PORT, onEvent);
+    }
+
+    public void listen(String host, int port, Consumer<ServerEvent> onEvent) throws IOException {
+        listen(host, port, null, onEvent);
+    }
+
+    public void listenAsHost(GameServer server, Consumer<ServerEvent> onEvent) throws IOException {
+        listen("127.0.0.1", server.port(), server.hostTicket(), onEvent);
+    }
+
+    private void listen(String host, int port, String hostTicket, Consumer<ServerEvent> onEvent) throws IOException {
+        socket.connect(new InetSocketAddress(host, port), 3000);
         socket.setSoTimeout(5000);
 
         TcpConnection connection = new TcpConnection(socket);
-        connection.send("HELLO 1");
+        connection.send(GameProtocol.encodeHello(hostTicket));
 
         String firstLine = connection.read();
         if (firstLine == null) {
